@@ -71,7 +71,8 @@ constexpr int kFilteredContractionState = 1;
 constexpr int kTautLatchState = 2;
 constexpr int kPreviousTensionState = 3;
 constexpr int kImplicitInitializedState = 4;
-constexpr int kStateSize = 5;
+constexpr int kBrokenState = 5;
+constexpr int kStateSize = 6;
 
 struct WrapPoint {
   std::array<mjtNum, 3> pos = {0, 0, 0};
@@ -952,6 +953,32 @@ UnilateralCable::EvalResult UnilateralCable::Evaluate(
   mjtNum home = home_length_.value_or(automatic_home);
   result.free_length = home - result.contraction - pretension_offset_;
   result.extension = result.length - result.free_length - slack_;
+
+  // 新增：检查绳索是否断裂
+  if (state[kBrokenState] > 0.5) {
+
+    // 断裂后不再传递拉力
+    result.tension = 0;
+    result.taut = 0;
+    result.saturated = 0;
+
+    // 清除有效刚度和阻尼
+    result.effective_stiffness = 0;
+    result.effective_damping = 0;
+
+    // 清理张紧状态
+    if (update_hysteresis) {
+      mjtNum* mutable_state =
+          d->plugin_state + m->plugin_stateadr[instance];
+
+      mutable_state[kTautLatchState] = 0;
+      mutable_state[kPreviousTensionState] = 0;
+      mutable_state[kImplicitInitializedState] = 1;
+    }
+
+    return result;
+  }
+
   bool engaged = result.extension > 0;
   if (taut_hysteresis_ > 0) {
     engaged = state[kTautLatchState] > 0.5;
